@@ -1,0 +1,21 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Arena//Forward Paper-Trading Sinyal Saham Syariah//ID
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Update Forward Paper-Trading
+BEGIN:VEVENT
+UID:forward-paper-update@sinyal-saham-syariah
+DTSTAMP:20261225T004859Z
+DTSTART:20261228T094500Z
+DTEND:20261228T100000Z
+RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20270618T235959Z
+SUMMARY:Update forward paper-trading Sinyal Saham Syariah
+DESCRIPTION:Jalankan pembaruan data forward: buka aplikasi forward_app.py lalu klik Update data sekarang (atau jalankan python3 forward_paper.py). Protokol dibekukan di PROTOKOL_FORWARD.md — jangan ubah parameter. Target evaluasi: 30 trade tertutup atau 18 Jun 2027.
+BEGIN:VALARM
+TRIGGER:-PT0M
+ACTION:DISPLAY
+DESCRIPTION:Waktunya update data forward paper-trading
+END:VALARM
+END:VEVENT
+END:VCALENDAR

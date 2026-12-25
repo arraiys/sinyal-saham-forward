@@ -1,0 +1,4 @@
+Date,RegimeSource,RegimeOK,IHSG_Close,IHSG_AboveEMA50,IHSG_EMA50Rising5,ISSI_PROXY,ISSI_PROXY_AboveEMA50,JII_Close,JII_AboveEMA50
+2026-12-21,IHSG_AMENDED,False,5191.83,False,False,66.17,False,,False
+2026-12-22,IHSG_AMENDED,False,5186.45,False,False,65.97,False,,False
+2026-12-23,IHSG_AMENDED,False,5189.21,False,False,65.82,False,,False
