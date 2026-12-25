@@ -170,6 +170,70 @@ if len(equity) > 1:
     st.subheader("Kurva ekuitas virtual (terealisasi)")
     st.line_chart(equity.set_index("Date")["Equity_IDR"])
 
+# ---------------------------------------------------------------- sinyal kandidat paper
+st.header("🎯 Sinyal kandidat paper hari ini")
+st.caption("Berdasarkan aturan beku FWD_MOM_LIQUID dari protokol — **bukan rekomendasi beli**. "
+           "Baris berlabel SINYAL PAPER hanya dicatat ke log paper-trading; strategi ini belum terbukti profit "
+           "(v1/v2 rugi di backtest) dan tidak boleh dipakai untuk transaksi uang nyata.")
+
+def signal_scoreboard():
+    p = FWD / "data" / "PRICE_HISTORY_FORWARD_CLEAN.csv"
+    if not p.exists():
+        return pd.DataFrame()
+    df = pd.read_csv(p, parse_dates=["Date"]).sort_values(["Symbol", "Date"])
+    out = []
+    for _, g in df.groupby("Symbol"):
+        c = g["Close"]
+        ema20 = c.ewm(span=20, adjust=False).mean()
+        ema50 = c.ewm(span=50, adjust=False).mean()
+        d = c.diff()
+        gain = d.clip(lower=0).ewm(alpha=1/14, adjust=False).mean()
+        loss = (-d.clip(upper=0)).ewm(alpha=1/14, adjust=False).mean()
+        rsi = 100 - 100 / (1 + gain / loss.replace(0, float("nan")))
+        macd = c.ewm(span=12, adjust=False).mean() - c.ewm(span=26, adjust=False).mean()
+        hist = macd - macd.ewm(span=9, adjust=False).mean()
+        pc = c.shift(1)
+        tr = pd.concat([g["High"] - g["Low"], (g["High"] - pc).abs(), (g["Low"] - pc).abs()], axis=1).max(axis=1)
+        atr = tr.ewm(alpha=1/14, adjust=False).mean()
+        vol_ratio = g["Volume"] / g["Volume"].rolling(20).mean()
+        val_sma20 = (g["Close"] * g["Volume"]).rolling(20).mean()
+        i = len(g) - 1
+        out.append(dict(Symbol=g["Symbol"].iloc[i], Date=g["Date"].iloc[i], Close=float(c.iloc[i]),
+                        RSI14=float(rsi.iloc[i]), ATRpct=float(atr.iloc[i] / c.iloc[i] * 100),
+                        VolRatio=float(vol_ratio.iloc[i]) if pd.notna(vol_ratio.iloc[i]) else float("nan"),
+                        ValueSMA20=float(val_sma20.iloc[i]) if pd.notna(val_sma20.iloc[i]) else float("nan"),
+                        TrendOK=bool(c.iloc[i] > ema20.iloc[i] > ema50.iloc[i]),
+                        RSI_OK=bool(55 <= rsi.iloc[i] <= 70),
+                        MACD_OK=bool(macd.iloc[i] > (macd.ewm(span=9, adjust=False).mean().iloc[i])
+                                     and hist.iloc[i] > 0 and hist.iloc[i] > hist.iloc[i - 1]),
+                        ATR_OK=bool(atr.iloc[i] / c.iloc[i] * 100 <= 6)))
+    board = pd.DataFrame(out)
+    if len(board):
+        board["LiquidOK"] = board.ValueSMA20 >= board.ValueSMA20.median()
+        regime_ok = bool(status["regime_ok_last"]) if status else False
+        board["RegimeOK"] = regime_ok
+        board["Skor"] = (board.TrendOK.astype(int) + board.RSI_OK.astype(int) + board.MACD_OK.astype(int)
+                         + board.ATR_OK.astype(int) + board.LiquidOK.astype(int) + board.RegimeOK.astype(int))
+        board["Status"] = board.Skor.apply(lambda s: "SINYAL PAPER" if s == 6 else "—")
+    return board
+
+board = signal_scoreboard()
+if len(board):
+    n_sig = int((board.Status == "SINYAL PAPER").sum())
+    st.metric("Sinyal paper pada data terakhir", n_sig,
+              help=f"Data terakhir: {board.Date.max().date() if 'Date' in board else '-'}")
+    show = board.sort_values(["Skor", "ATRpct"], ascending=[False, True])[
+        ["Symbol", "Close", "Skor", "RSI14", "ATRpct", "VolRatio", "Status"]]
+    show = show.assign(**{"Close": show.Close.round(2), "RSI14": show.RSI14.round(1),
+                         "ATRpct": show.ATRpct.round(2), "VolRatio": show.VolRatio.round(2)})
+    st.dataframe(show, use_container_width=True)
+    st.caption("Skor 6 = keenam kondisi protokol terpenuhi (tren kuat, RSI 55–70, MACD bullish & naik, "
+               "ATR% ≤ 6%, likuid di atas median, rezim pasar aktif). Skor < 6 berarti belum ada sinyal — "
+               "saham di urutan atas hanyalah yang paling dekat memenuhi syarat, bukan rekomendasi.")
+else:
+    st.info("Scoreboard sinyal belum bisa dihitung — file `forward_paper/data/PRICE_HISTORY_FORWARD_CLEAN.csv` "
+            "tidak ditemukan. Lakukan inisialisasi/update terlebih dahulu.")
+
 with st.expander("ℹ️ Cara pengingat terjadwal di luar aplikasi ini"):
     st.markdown(
         "- **Di dalam aplikasi (halaman ini):** banner pengingat muncul setiap dibuka bila data ≥5 hari bursa basi.\n"
