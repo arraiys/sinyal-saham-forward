@@ -76,6 +76,19 @@ if status is None:
              "`forward_paper/paper/STATUS.json` tidak ada di repo. Periksa di GitHub bahwa "
              "struktur berikut terunggah utuh: `forward_app.py` dan `forward_paper.py` di root repo, "
              "folder `data_clean/` (2 CSV) dan `forward_paper/paper/` + `forward_paper/data/`.")
+    st.write("**Diagnosis cepat — keberadaan file wajib di deployment ini:**")
+    required = [
+        ("`forward_paper.py` (di samping `forward_app.py`)", BASE / "forward_paper.py"),
+        ("`data_clean/PRICE_HISTORY_CLEAN.csv`", BASE / "data_clean" / "PRICE_HISTORY_CLEAN.csv"),
+        ("`data_clean/MARKET_INDEX_REPAIRED.csv`", BASE / "data_clean" / "MARKET_INDEX_REPAIRED.csv"),
+        ("folder `forward_paper/paper/`", FWD / "paper"),
+        ("folder `forward_paper/data/`", FWD / "data"),
+    ]
+    for label, path in required:
+        st.write(f"{'✅' if path.exists() else '❌'} {label}")
+    st.caption(f"Lokasi aplikasi terdeteksi: `{BASE}` — semua path di atas relatif terhadap lokasi ini. "
+               "Bila main file path di Streamlit adalah `streamlit_deploy/forward_app.py`, "
+               "maka seluruh folder harus berada di dalam `streamlit_deploy/`.")
     st.write("Bila semua file itu sudah ada di repo, klik tombol ini untuk membuat status "
              "pertama dari data awal dan langsung menarik data terbaru:")
     run_forward_update("🚀 Inisialisasi & update sekarang")
