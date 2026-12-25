@@ -1,0 +1,156 @@
+"""
+Dashboard Forward Paper-Trading Sinyal Saham Syariah — dengan pengingat dalam aplikasi.
+
+Jalankan:  streamlit run forward_app.py
+Pengingat: banner otomatis muncul bila data forward sudah >= 5 hari bursa / >= 7 hari
+kalender tidak diperbarui, plus tombol "Update data sekarang" yang menjalankan
+forward_paper.py. Pengingat terjadwal di perangkat Anda: lihat jadwal_update.py
+dan file Pengingat_Update_Forward.ics (impor ke Google Calendar/Apple Calendar).
+"""
+import io, json, subprocess, sys, zipfile
+from datetime import date, timedelta
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+BASE = Path(__file__).resolve().parent
+FWD = BASE / "forward_paper"
+PAPER = FWD / "paper"
+REVIEW_DATE = date(2027, 6, 18)
+TARGET_TRADES = 30
+STALE_TRADING_DAYS = 5
+STALE_CALENDAR_DAYS = 7
+
+st.set_page_config(page_title="Forward Paper-Trading — Sinyal Saham Syariah", layout="wide")
+st.title("📈 Forward Paper-Trading — Sinyal Saham Syariah")
+st.caption("Kandidat dibekukan: FWD_MOM_LIQUID (paper saja, modal virtual Rp100 jt, risiko 1%/trade). "
+           "Protokol: `forward_paper/PROTOKOL_FORWARD.md`. Bukan rekomendasi investasi.")
+
+
+def trading_days_between(a: date, b: date) -> int:
+    """Hari Senin–Jumat di antara dua tanggal (pendekatan hari bursa, libur diabaikan)."""
+    if b <= a:
+        return 0
+    n, d = 0, a + timedelta(days=1)
+    while d <= b:
+        if d.weekday() < 5:
+            n += 1
+        d += timedelta(days=1)
+    return n
+
+
+def load_status():
+    p = PAPER / "STATUS.json"
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+def load_csv(name):
+    p = PAPER / name
+    return pd.read_csv(p) if p.exists() and p.stat().st_size > 3 else pd.DataFrame()
+
+
+status = load_status()
+today = date.today()
+
+# ---------------------------------------------------------------- pengingat
+st.header("⏰ Pengingat update")
+if status is None:
+    st.error("Status forward belum ada. Jalankan dulu: `python3 forward_paper.py`")
+else:
+    last_data = date.fromisoformat(status["last_data_date"])
+    stale_cal = (today - last_data).days
+    stale_td = trading_days_between(last_data, today)
+    due = stale_td >= STALE_TRADING_DAYS or stale_cal >= STALE_CALENDAR_DAYS
+    nxt = last_data + timedelta(days=STALE_CALENDAR_DAYS)
+    if due:
+        st.error(f"**Waktunya update data forward!** Data terakhir {last_data} "
+                 f"({stale_td} hari bursa / {stale_cal} hari kalender lalu, batas {STALE_TRADING_DAYS} hari bursa). "
+                 "Klik tombol di bawah untuk menarik data terbaru.")
+    else:
+        st.success(f"Data masih segar: terakhir {last_data} ({stale_td} hari bursa lalu). "
+                   f"Pengingat berikutnya sekitar {nxt} bila belum diperbarui.")
+    col1, col2, col3 = st.columns(3)
+    col1.metric("Data terakhir", str(last_data))
+    col2.metric("Hari bursa sejak update", stale_td)
+    col3.metric("Menuju evaluasi formal", f"{(REVIEW_DATE - today).days} hari lagi ({REVIEW_DATE})")
+
+    if st.button("🔄 Update data sekarang", type="primary"):
+        with st.spinner("Menarik data Yahoo & memperbarui paper-trading..."):
+            r = subprocess.run([sys.executable, str(BASE / "forward_paper.py")],
+                               capture_output=True, text=True, timeout=600, cwd=str(BASE))
+        if r.returncode == 0:
+            st.success("Update selesai.")
+            st.code("\n".join(r.stdout.strip().splitlines()[-14:]))
+        else:
+            st.error("Update gagal.")
+            st.code(r.stderr[-3000:])
+        st.rerun()
+
+    # Cadangan state: Streamlit Community Cloud me-reboot filesystem, jadi log forward
+    # pasca-deploy harus diunduh berkala dan di-commit balik ke GitHub (lihat README_DEPLOY.md).
+    state_files = [PAPER / n for n in ["STATUS.json", "STATUS.md", "TRADE_LOG_FORWARD.csv",
+                                       "SIGNAL_LOG.csv", "REGIME_LOG.csv", "EQUITY_CURVE.csv"]]
+    state_files += [FWD / "data" / "PRICE_HISTORY_FORWARD_CLEAN.csv"]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for p in state_files:
+            if p.exists():
+                z.write(p, arcname=str(p.relative_to(BASE)))
+    st.download_button("⬇️ Unduh cadangan state (ZIP) — commit ke GitHub tiap bulan",
+                       data=buf.getvalue(), file_name=f"forward_state_{today.isoformat()}.zip",
+                       mime="application/zip")
+
+# ---------------------------------------------------------------- status
+st.header("📊 Status vs protokol")
+if status:
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Trade tertutup", f"{status['n_closed']} / {TARGET_TRADES}")
+    c2.metric("Trade terbuka", status["n_open"])
+    c3.metric("AvgR", status["avg_R"] if status["avg_R"] is not None else "—")
+    c4.metric("Profit Factor", status["profit_factor"] if status["profit_factor"] is not None else "—")
+    st.progress(min(status["n_closed"] / TARGET_TRADES, 1.0),
+                text=f"Progres pengumpulan bukti: {status['n_closed']}/{TARGET_TRADES} trade tertutup")
+    c5, c6, c7, c8 = st.columns(4)
+    c5.metric("Ekuitas virtual", f"Rp{status['realized_equity_IDR']:,.0f}")
+    c6.metric("PnL terealisasi", f"Rp{status['realized_pnl_IDR']:,.0f}")
+    c7.metric("Rezim", status["regime_source"])
+    c8.metric("RegimeOK terakhir", "✅" if status["regime_ok_last"] else "❌")
+    if status["futility_stop_triggered"]:
+        st.error("🛑 Futility stop terpicu (n≥15 dan AvgR≤−0,30) — kandidat ditolak sesuai protokol.")
+    elif status["passed_all_criteria"]:
+        st.success("✅ Lolos semua kriteria protokol — layak didiskusikan ke tahap berikutnya (bukan otomatis live).")
+    elif status["formal_evaluation_reached"]:
+        st.warning("Titik evaluasi formal tercapai — lihat kriteria di protokol untuk keputusan.")
+    else:
+        st.info("Status: **mengumpulkan bukti** — belum ada klaim sukses sebelum 30 trade tertutup.")
+
+# ---------------------------------------------------------------- tabel & kurva
+st.header("📋 Log paper-trading")
+trades = load_csv("TRADE_LOG_FORWARD.csv")
+signals = load_csv("SIGNAL_LOG.csv")
+regime = load_csv("REGIME_LOG.csv")
+equity = load_csv("EQUITY_CURVE.csv")
+if len(trades):
+    st.dataframe(trades, use_container_width=True)
+else:
+    st.write("Belum ada trade forward. Sinyal pertama muncul otomatis di log bila kondisi kandidat terpenuhi (termasuk rezim aktif).")
+if len(signals):
+    st.subheader("Log sinyal")
+    st.dataframe(signals, use_container_width=True)
+if len(regime):
+    st.subheader("Log rezim pasar (forward)")
+    st.dataframe(regime.tail(15), use_container_width=True)
+if len(equity) > 1:
+    st.subheader("Kurva ekuitas virtual (terealisasi)")
+    st.line_chart(equity.set_index("Date")["Equity_IDR"])
+
+with st.expander("ℹ️ Cara pengingat terjadwal di luar aplikasi ini"):
+    st.markdown(
+        "- **Di dalam aplikasi (halaman ini):** banner pengingat muncul setiap dibuka bila data ≥5 hari bursa basi.\n"
+        "- **Di HP/kalender Anda:** impor `forward_paper/Pengingat_Update_Forward.ics` "
+        "(Senin 16.45 WIB, berulang sampai 18 Jun 2027) ke Google/Apple Calendar.\n"
+        "- **Di komputer/VPS Anda:** jalankan `python3 jadwal_update.py` (loop harian 16.45 WIB) "
+        "atau jadwalkan mode `python3 jadwal_update.py --daily-check` lewat cron/Task Scheduler.\n"
+        "- Arena tidak dapat mengirim push notification terjadwal ke HP; tiga lapis di atas yang menutupinya."
+    )
