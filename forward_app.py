@@ -54,9 +54,31 @@ status = load_status()
 today = date.today()
 
 # ---------------------------------------------------------------- pengingat
+def run_forward_update(label_btn):
+    """Tombol update selalu tersedia — juga saat STATUS.json belum ada (inisialisasi pertama)."""
+    if st.button(label_btn, type="primary"):
+        with st.spinner("Menarik data Yahoo & memperbarui paper-trading..."):
+            r = subprocess.run([sys.executable, str(BASE / "forward_paper.py")],
+                               capture_output=True, text=True, timeout=600, cwd=str(BASE))
+        if r.returncode == 0:
+            st.success("Update selesai.")
+            st.code("\n".join(r.stdout.strip().splitlines()[-14:]))
+        else:
+            st.error("Update gagal — pesan errornya di bawah. Umumnya sebabnya file "
+                     "`forward_paper.py` atau folder `data_clean/` belum terunggah di repo.")
+            st.code(r.stderr[-3000:])
+        st.rerun()
+
+
 st.header("⏰ Pengingat update")
 if status is None:
-    st.error("Status forward belum ada. Jalankan dulu: `python3 forward_paper.py`")
+    st.error("**Status forward belum ditemukan di deployment ini** — file "
+             "`forward_paper/paper/STATUS.json` tidak ada di repo. Periksa di GitHub bahwa "
+             "struktur berikut terunggah utuh: `forward_app.py` dan `forward_paper.py` di root repo, "
+             "folder `data_clean/` (2 CSV) dan `forward_paper/paper/` + `forward_paper/data/`.")
+    st.write("Bila semua file itu sudah ada di repo, klik tombol ini untuk membuat status "
+             "pertama dari data awal dan langsung menarik data terbaru:")
+    run_forward_update("🚀 Inisialisasi & update sekarang")
 else:
     last_data = date.fromisoformat(status["last_data_date"])
     stale_cal = (today - last_data).days
@@ -75,17 +97,7 @@ else:
     col2.metric("Hari bursa sejak update", stale_td)
     col3.metric("Menuju evaluasi formal", f"{(REVIEW_DATE - today).days} hari lagi ({REVIEW_DATE})")
 
-    if st.button("🔄 Update data sekarang", type="primary"):
-        with st.spinner("Menarik data Yahoo & memperbarui paper-trading..."):
-            r = subprocess.run([sys.executable, str(BASE / "forward_paper.py")],
-                               capture_output=True, text=True, timeout=600, cwd=str(BASE))
-        if r.returncode == 0:
-            st.success("Update selesai.")
-            st.code("\n".join(r.stdout.strip().splitlines()[-14:]))
-        else:
-            st.error("Update gagal.")
-            st.code(r.stderr[-3000:])
-        st.rerun()
+    run_forward_update("🔄 Update data sekarang")
 
     # Cadangan state: Streamlit Community Cloud me-reboot filesystem, jadi log forward
     # pasca-deploy harus diunduh berkala dan di-commit balik ke GitHub (lihat README_DEPLOY.md).
